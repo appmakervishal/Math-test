@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized classroom administrator record for privileged operations.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified email address of the administrator."
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was created."
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Ephemeral WebRTC classroom signaling room hosted by the teacher device.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the teacher device hosting the room."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp (up to 13 hours from creation)."
+        }
+      },
+      "required": ["hostUid", "expiresAt"]
+    },
+    "RoomJoin": {
+      "title": "RoomJoin",
+      "description": "AES-GCM encrypted WebRTC offer/answer handshake record for a joining classroom board.",
+      "type": "object",
+      "properties": {
+        "offer": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "AES-GCM sealed WebRTC SDP offer encrypted with the shared room key."
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "AES-GCM sealed WebRTC SDP answer returned by the host."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the join offer was created."
+        }
+      },
+      "required": ["offer", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Authorized admin user documents keyed by Firebase Auth UID."
+    },
+    "/rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/Room"
+      },
+      "description": "WebRTC signaling rooms keyed by 32-char SHA-256 hex room ID."
+    },
+    "/rooms/{roomId}/joins/{joinId}": {
+      "schema": {
+        "$ref": "#/entities/RoomJoin"
+      },
+      "description": "Encrypted WebRTC SDP offer/answer exchange records keyed by guest UID."
+    }
+  }
+}

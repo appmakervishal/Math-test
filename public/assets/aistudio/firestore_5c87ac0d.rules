@@ -1,0 +1,112 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'vishal@appmakers.work.gd';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAdminUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminUser(incoming(), userId) &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // WebRTC signaling only. Offers and answers are encrypted with the room key.
+    function isRoomId(id) {
+      return id.matches('^[a-f0-9]{32}$');
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/rooms/$(roomId);
+    }
+
+    function isRoomHost(roomId) {
+      return isSignedIn() && get(roomPath(roomId)).data.hostUid == request.auth.uid;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['hostUid', 'expiresAt']) &&
+        data.keys().hasOnly(['hostUid', 'expiresAt']) &&
+        data.hostUid == request.auth.uid &&
+        data.expiresAt is timestamp &&
+        data.expiresAt > request.time &&
+        data.expiresAt < request.time + duration.value(13, 'h');
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isRoomId(roomId);
+      allow list: if false;
+      allow create: if isSignedIn() && isRoomId(roomId) && isValidRoom(incoming());
+      allow update: if isSignedIn() &&
+        (existing().hostUid == request.auth.uid || existing().expiresAt < request.time) &&
+        isValidRoom(incoming());
+      allow delete: if isSignedIn() && existing().hostUid == request.auth.uid;
+
+      match /joins/{joinId} {
+        allow get: if isSignedIn() && (request.auth.uid == joinId || isRoomHost(roomId));
+        allow list: if isRoomHost(roomId);
+        allow create: if isSignedIn() && request.auth.uid == joinId &&
+          get(roomPath(roomId)).data.expiresAt > request.time &&
+          incoming().keys().hasAll(['offer', 'createdAt']) &&
+          incoming().keys().hasOnly(['offer', 'createdAt']) &&
+          incoming().offer is string && incoming().offer.size() <= 20000 &&
+          incoming().createdAt == request.time;
+        allow update: if isRoomHost(roomId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['answer']) &&
+          incoming().answer is string && incoming().answer.size() <= 20000;
+        allow delete: if isSignedIn() && (request.auth.uid == joinId || isRoomHost(roomId));
+      }
+    }
+  }
+}
